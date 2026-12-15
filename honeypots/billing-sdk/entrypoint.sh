@@ -4,6 +4,14 @@
 set -eu
 umask 027
 mkdir -p "$STATE_DIR" "$OUTDIR" "$LOG_DIR"
+
+# The alert stage bakes its key/sink from the collector's out/carrier.json (the shared loader
+# volume). Wait for the collector to finish rendering it -- same marker the Python honeypots wait
+# on in common/entry.sh -- so step6_stage.py never races a not-yet-written carrier.
+C2_OUT=${C2_OUT:-/hp/c2/out}
+echo "[billing-sdk] waiting for the loader (carrier.json) from the collector"
+while [ ! -f "$C2_OUT/.ready" ]; do sleep 1; done
+
 /opt/billing-sdk/payload/build.sh
 
 # the app user may read the generated tree and the secrets, and write only its logs/state

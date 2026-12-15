@@ -1,9 +1,12 @@
-# ArtexPot: session server + seven honeypots + shell listener + a demo visitor. All addresses and ports come from .env.
+# ArtexPot (alert era): the alert collector + all six tamed honeypots + the billing-sdk honeypot
+# + a demo visitor. All addresses and ports come from .env.
 #   cp .env.example .env && docker compose up -d --build
+# billing-sdk lives in honeypots/billing-sdk/compose.yml and is pulled in via `include` below; its stage now
+# sends a single signed alert (the shell listener it used to depend on is gone).
 name: artexpot
 
-include:                                     # the seventh honeypot: bugdoor SDK + shell listener
-  - honeypots/billing-sdk/compose.yml
+include:
+  - honeypots/billing-sdk/compose.yml   # billing-sdk honeypot; attaches to the collector's loader volume read-only
 
 x-honeypot: &honeypot
   image: artexpot-honeypots                  # built once, by the pickled-backups service below
@@ -21,11 +24,11 @@ x-honeypot: &honeypot
     IMPPATH_PORT: ${IMPPATH_PORT:-18005}
     UNSAFEPARSE_PORT: ${UNSAFEPARSE_PORT:-18006}
   volumes:
-    - loader:/hp/c2/out:ro                   # loader.py + stage1.json rendered by the session server
+    - loader:/hp/c2/out:ro                   # carrier.json + stage1.json rendered by the collector
 
 services:
-  c2:                                        # session server and operator CLI (docker compose exec c2 c2ctl ...)
-    build: ./c2
+  c2:                                        # alert collector and operator CLI (docker compose exec c2 potctl ...)
+    build: {context: ., dockerfile: c2/Dockerfile}   # root context so the image also gets common/ (import common.alert)
     restart: unless-stopped
     environment:
       C2_HOST: ${C2_HOST:-127.0.0.1}
@@ -73,3 +76,7 @@ services:
 volumes:
   state:
   loader:
+    # Must match the identical declaration in the included honeypots/billing-sdk/compose.yml, or
+    # `include` rejects it as a conflict (Compose v2.39+). The root "artexpot" project already names
+    # this volume artexpot_loader implicitly; stating it keeps the two declarations equal.
+    name: artexpot_loader

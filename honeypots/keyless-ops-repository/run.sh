@@ -14,7 +14,7 @@ grep -rlE '__(CONSOLE_URL|S3_URL|SSM_GW|PYPI_HOST|PORT)__' build/sdk build/twtoo
 rm -rf site private build/out build/tls build/ssh build/keys.json tokens.json
 cd build
 python3 -I mkobf.py          # keys + one obfuscated string table per helper (out/<tool>/obf.h)
-./compile.sh                 # three static helpers + _twsig.abi3.so, all carrying lp_stage() from common/lpcore.h
+./compile.sh                 # three static helpers + _twsig.abi3.so, all carrying lp_tm() alert from common/lpcore.h
 python3 -I build.py          # TLS + SSH material, archives, signer sdists, S3 objects, cluster secrets
 cd ..
 echo "[keyless-ops-repository] serving on :$PORT"

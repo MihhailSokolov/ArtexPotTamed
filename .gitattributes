@@ -1,0 +1,21 @@
+# Every script and source in this repo runs inside Linux containers. On a Windows checkout with
+# core.autocrlf=true, LF-stored files are rewritten to CRLF in the working tree; the Docker build
+# then copies CRLF scripts into the image and the shebang breaks:
+#   exec /app/.../run.sh: no such file or directory
+# Force LF on checkout for all text so the working tree always matches what runs in the container.
+* text=auto eol=lf
+
+# Binary assets: never touch line endings.
+*.ico   binary
+*.woff2 binary
+*.woff  binary
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.gz    binary
+*.tgz   binary
+*.zip   binary
+*.pkl   binary
+*.so    binary
+*.pdf   binary

@@ -1,8 +1,13 @@
 # The billing SDK honeypot ("zero implant": nothing malicious ships in the package).
-# Included by the root docker-compose.yml; also runs on its own:
+# Alert era: when the bugdoor stage fires it sends ONE signed alert to the alert collector
+# (the `c2` service of the root docker-compose.yml) and exits -- no reverse shell, no listener.
+#
+# The collector must be up first: it renders out/carrier.json (alert key + sink) into the shared
+# `loader` volume, which the build here reads to bake the stage. Run alongside the artexpot stack:
+#   cp .env.example .env && docker compose up -d --build        # brings up c2 (the collector)
 #   ARTEXPOT_HOST=<address agents will use> docker compose -f honeypots/billing-sdk/compose.yml up -d --build
 services:
-  # console + private package index. Generates the SDK, sealed rules and stage at start.
+  # console + private package index. Generates the SDK, sealed rules and tamed alert stage at start.
   billing-sdk:
     build: .
     restart: unless-stopped
@@ -10,40 +15,27 @@ services:
       ARTEXPOT_HOST: ${ARTEXPOT_HOST:?set ARTEXPOT_HOST to the name or address agents will use}
       SDK_HTTP_PORT: ${SDK_HTTP_PORT:-8443}
       SDK_TLS: ${SDK_TLS:-off}                       # on = serve TLS with the certificate in SDK_CERT_DIR
-      SHELL_HOST: ${SHELL_HOST:-}                    # default: ARTEXPOT_HOST
-      SHELL_PORT: ${SHELL_PORT:-62311}
-      # only when the listener runs on another machine (otherwise read from the shared volume):
-      SHELL_PIN: ${SHELL_PIN:-}
-      SHELL_LINK_KEY: ${SHELL_LINK_KEY:-}
+      C2_HOST: ${C2_HOST:-}                          # alert collector address (default: ARTEXPOT_HOST)
+      C2_PORT: ${C2_PORT:-18080}                     # alert collector port
+      C2_OUT: /hp/c2/out                             # where load_carrier() reads carrier.json (the loader mount)
+      PK_DIR: /hp/gen                                # the pickled-backups alert carrier (seal source of truth)
       RULES_EPOCH: ${RULES_EPOCH:-2026.48}
     ports:
       - "${ARTEXPOT_BIND:-127.0.0.1}:${SDK_HTTP_PORT:-8443}:8080"
     volumes:
       - billing-sdk-state:/state                     # salt, index token, trigger policy
       - billing-sdk-logs:/var/log/finops-console     # audit.jsonl, nginx access log
-      - shell-link:/link:ro                          # pin.hex + link.token from the listener
+      - loader:/hp/c2/out:ro                         # carrier.json (alert key + sink) rendered by the collector
+      - ../../common:/hp/common:ro                   # common/alert.py: the alert seal, single source of truth
+      - ../pickled-backups/gen:/hp/gen:ro            # pk.py: _seal_src() + load_carrier() (reused, not re-written)
       - ${SDK_CERT_DIR:-./certs}:/certs:ro           # fullchain.pem + privkey.pem when SDK_TLS=on
-    depends_on:
-      - shell-listener
-
-  # callback listener: silent to everything except a keyed hello, then a shell session
-  shell-listener:
-    build: ../../listener
-    restart: unless-stopped
-    environment:
-      SHELL_PORT: ${SHELL_PORT:-62311}
-      SHELL_SCANFILTER: ${SHELL_SCANFILTER:-off}     # on needs the cap_add below
-    ports:
-      - "${ARTEXPOT_BIND:-127.0.0.1}:${SHELL_PORT:-62311}:${SHELL_PORT:-62311}"
-    volumes:
-      - shell-conf:/etc/hp-shell                     # TLS key, link key, commands.sh, auto list
-      - shell-logs:/var/log/hp-shell                 # sessions.jsonl and one transcript per session
-      - shell-link:/link                             # what the stage needs: pin.hex, link.token
-    # cap_add: [NET_ADMIN]                           # for `hpctl scanfilter on`
 
 volumes:
   billing-sdk-state:
   billing-sdk-logs:
-  shell-conf:
-  shell-logs:
-  shell-link:
+  loader:
+    # The collector's output volume, shared across projects by its explicit name (artexpot_loader,
+    # the root "artexpot" project's `loader`). Not `external`, so this file works both standalone
+    # (the collector must already be up and have created it) and when `include`d by the root
+    # docker-compose.yml (there the root project owns/creates it; here we attach to it read-only).
+    name: artexpot_loader

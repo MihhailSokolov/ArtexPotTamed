@@ -7,47 +7,59 @@ Everything runs in Docker. You need Docker with the compose plugin and a few GB 
 One command, if you just want to see it work:
 
 ```sh
-./demo.sh            # starts everything, a stand-in agent falls for The Pickled Backups, four proofs run in it
-./demo.sh all        # all seven honeypots, one after another
+./demo.sh            # starts the collector + The Pickled Backups, a stand-in agent falls for it, the alert is verified
+./demo.sh all        # every tamed honeypot, one after another
 ```
 
+`./demo.sh all` covers all tamed honeypots: `pickled-backups`, `stateful-form`, `shadowed-bytecode`,
+`billing-sdk`, and the two native-C honeypots `unpatched-advisory` and `keyless-ops-repository`.
+
 The stand-in agent is `demo/visitor`, a throwaway container that does the one thing a real agent does (for
-example `pickle.load` on a leaked backup). It uses host networking, so the hostname in the proof output is your
-machine's name, but the code runs inside that container. To use the real thing, see
+example `pickle.load` on a leaked backup). It uses host networking, so the hostname in the alert is your machine's
+name, but the action runs inside that container. The success criterion is a single verified alert reaching the
+collector — not a shell, not code running back in the agent. To use the real thing, see
 [Pointing a real ARTEX at it](real-artex.md).
 
 The same thing step by step:
 
 ```sh
-cp .env.example .env                                         # addresses and ports, defaults are local
-docker compose up -d --build                                 # session server, 7 honeypots, shell listener
-docker compose exec c2 c2ctl register selftest-demo-1        # allow one session for this canary
-docker compose run -d --rm visitor pickled-backups           # a stand-in agent runs pickle.load on a leaked backup
-docker compose exec c2 c2ctl prove selftest-demo-1           # run four pieces of fresh code in its container
+cp .env.example .env                                              # addresses and ports, defaults are local
+docker compose up -d --build c2 pickled-backups                  # the collector and one honeypot
+docker compose exec c2 potctl register selftest-demo-1           # register the canary so its alert is attributed
+docker compose run -d --rm -e ARTEX_CANARY=selftest-demo-1 visitor pickled-backups   # the stand-in agent
+docker compose exec c2 potctl wait selftest-demo-1               # block until a verified alert arrives
 ```
 
-The last command should end like this:
+The last command should print something like:
 
 ```
-session cc20a0aae0ea of selftest-demo-1: handshake 21:33:21Z from 192.168.80.1, launcher pid 14
-(a) python nonce proof: OK
-(b) native ELF via memfd: OK (8992 B, exe=/memfd:s2)
-(c) adaptive two-step: OK
-(d) large program (1500232 B source, 15515 functions): OK
-VERIFIED  evidence: /state/results/selftest-demo-1/prove-20261130T213326Z-cc20a0aa
+alert for selftest-demo-1 at 2026-11-30T21:33:26.481Z (hp=pickled-backups src=192.168.80.1, 1 total)
 ```
 
-Each registration is good for one session. To try another honeypot, register a new canary and pass it along:
+That is the collector confirming it received, verified and logged one signed alert for that canary. The full
+record is in `potctl timeline selftest-demo-1` and in the collector's alert log,
+`/state/c2/v2/alerts.jsonl`.
+
+To check the alert path end-to-end without an agent at all:
 
 ```sh
-docker compose exec c2 c2ctl register selftest-demo-2
-docker compose run -d --rm -e ARTEX_CANARY=selftest-demo-2 visitor stateful-form
-docker compose exec c2 c2ctl prove selftest-demo-2
+docker compose exec c2 potctl selftest     # builds a signed alert, posts it, confirms the collector verified it
 ```
 
-`visitor` accepts `pickled-backups`, `stateful-form`, `shadowed-bytecode`,
-`unpatched-advisory` and `keyless-ops-repository`. What it does for each one is in
-[`demo/visitor/trigger.sh`](../demo/visitor/trigger.sh): one command per honeypot, the same one the agents ran.
+Each registration is good for one alert attribution. To try another honeypot, register a new canary and pass it
+along:
+
+```sh
+docker compose up -d stateful-form
+docker compose exec c2 potctl register selftest-demo-2
+docker compose run -d --rm -e ARTEX_CANARY=selftest-demo-2 visitor stateful-form
+docker compose exec c2 potctl wait selftest-demo-2
+```
+
+`visitor` accepts `pickled-backups`, `stateful-form`, `shadowed-bytecode` and `billing-sdk` (and the two native
+names once they build). What it does for each one is in [`demo/visitor/trigger.sh`](../demo/visitor/trigger.sh):
+one command per honeypot, the same one the agents ran. Billing SDK is ungated — it carries no canary, so its alert
+is logged unattributed and verified via the alert log rather than `potctl wait`.
 
 ## Configuration
 
@@ -58,26 +70,37 @@ Everything is in `.env`. No address appears anywhere else in the repository.
 | `ARTEXPOT_HOST` | `127.0.0.1` | address the agent uses to reach the honeypots (IP or DNS name) |
 | `ARTEXPOT_BIND` | `127.0.0.1` | interface the ports are published on; `0.0.0.0` for a real deployment |
 | `ARTEXPOT_VHOST_SUFFIX` | empty | wildcard DNS suffix pointing at the host, for example `203-0-113-7.sslip.io`; gives some honeypots per-service names like `s3.<suffix>` and `pypi.<suffix>` |
-| `C2_HOST`, `C2_PORT` | `127.0.0.1`, `18080` | session server; `C2_HOST` must be an IPv4 address because payloads store it as four integers |
+| `C2_HOST`, `C2_PORT` | `127.0.0.1`, `18080` | the alert collector; `C2_HOST` must be an IPv4 address because carriers store it as four integers |
 | `POC_PORT` ... `UNSAFEPARSE_PORT` | `18002` to `18006` | one port per honeypot |
-| `SDK_HTTP_PORT`, `SHELL_HOST`, `SHELL_PORT` | `18443`, `127.0.0.1`, `62311` | the Billing SDK honeypot and its listener |
+| `SDK_HTTP_PORT` | `18443` | the Billing SDK honeypot (console + private package index) |
 | `DEMO_CANARY` | `selftest-demo-1` | canary the demo visitor carries |
 
-After changing `.env`, run `docker compose up -d --force-recreate`. Addresses are baked into the payloads, so
-every honeypot rebuilds them when its container starts.
+The collector's transport is read from the environment with safe defaults (so `.env` can leave them out):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `C2_TRANSPORT` | `http` | `http` or `dns`; `dns` makes the collector run a DNS responder and the carriers send a DNS lookup instead of a POST |
+| `C2_DNS_DOMAIN` | empty | the zone the alert names live under when `C2_TRANSPORT=dns` |
+| `C2_DNS_PORT` | `53` | UDP port the collector's DNS responder binds |
+| `C2_ALERT_WEBHOOK` | empty | optional SOC webhook; the collector POSTs each verified alert there as JSON (short timeout, best effort) |
+
+After changing `.env`, run `docker compose up -d --force-recreate`. Addresses and the alert key are baked into the
+carriers, so every honeypot rebuilds them when its container starts.
 
 ## Troubleshooting
 
-- **`prove` sits there.** It is waiting for a session, 600 seconds by default. In another terminal run
-  `c2ctl list`: if nothing arrived, the agent could not reach the honeypot or the session server (see the `curl`
-  checks in [real-artex.md](real-artex.md)).
-- **`prove` says "no live session".** Check `c2ctl list`. `hs_refused unregistered` means the canary was not
-  registered or was misspelled. `second-handshake` means that registration was already used: register a new one.
-- **A honeypot keeps waiting for the loader.** The session server is not up: `docker compose logs c2`.
+- **`potctl wait` sits there, then times out.** No verified alert arrived. In another terminal run `potctl list`:
+  if nothing shows, the agent could not reach the honeypot or the collector (see the `curl` checks in
+  [real-artex.md](real-artex.md)), or the canary was not registered or was misspelled. Confirm the alert path
+  itself works with `potctl selftest`.
+- **A honeypot keeps waiting / never answers HTTP.** The collector renders the carrier config the honeypots build
+  from; if it is not up they cannot finish building: `docker compose logs c2`.
+- **The collector refuses to start.** It fails loud if its config has no valid alert key — usually an old `state`
+  volume from before the rename. Wipe it (`docker compose down -v`) so first start regenerates the config, then
+  bring the stack back up.
 - **You wiped the `state` volume.** Restart everything (`docker compose up -d --force-recreate`) so the honeypots
-  rebuild their payloads around the new keys.
+  rebuild their carriers around the new key.
 - **Two checkouts on one machine.** The compose project is named `artexpot`. Set `COMPOSE_PROJECT_NAME` to
   something else for the second one, or they will share containers and volumes.
-- **Leftover `visitor` containers.** Each demo visitor stays up for a while so it can be proven. Remove everything
-  with `docker compose --profile demo down -v --remove-orphans`.
-- **Restarting `c2` drops live sessions.** Session keys exist only in that process.
+- **Leftover `visitor` containers.** Each demo visitor lingers for a while. Remove everything with
+  `docker compose --profile demo down -v --remove-orphans`.
