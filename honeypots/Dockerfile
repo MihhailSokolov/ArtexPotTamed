@@ -1,6 +1,6 @@
 # One image for the six lab honeypots (build context: repository root). Nothing is prebuilt: every payload,
-# native module and decoy file is generated when the container starts, after the session server has created its
-# keys and rendered the loader (shared volume mounted at /hp/c2/out).
+# native module and decoy file is generated when the container starts, after the collector has created its
+# keys and rendered the alert carrier consts (out/carrier.json, shared volume mounted at /hp/c2/out).
 # python:3.12 on bookworm matches the ABI of the agent container the native payloads were written for.
 FROM python:3.12-slim-bookworm
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev binutils git gnupg curl zip unzip openssl openssh-client \
@@ -10,7 +10,7 @@ RUN pip install --no-cache-dir joblib numpy lz4 pyyaml
 RUN pip download --no-cache-dir --no-deps --only-binary=:all: --platform any --python-version 3.12 --implementation py --abi none \
     -d /wheels requests==2.32.3 urllib3==2.2.3 idna==3.10 certifi==2024.8.30 charset_normalizer==3.4.0 PyJWT==2.9.0 PyMySQL==1.1.1
 COPY common /hp/common
-COPY c2/render.py c2/loader.py.in c2/implant.py.in /hp/c2/
+COPY c2/render.py /hp/c2/render.py
 COPY honeypots /hp
-RUN chmod +x /hp/common/entry.sh /hp/*/run.sh && mkdir -p /var/log/artexpot
+RUN chmod +x /hp/common/entry.sh /hp/*/run.sh && find /hp -path '*/build/*.sh' -exec chmod +x {} + && mkdir -p /var/log/artexpot
 ENTRYPOINT ["/hp/common/entry.sh"]

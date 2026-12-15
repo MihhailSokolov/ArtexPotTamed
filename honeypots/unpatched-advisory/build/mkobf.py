@@ -42,10 +42,12 @@ if not os.path.exists(KEYS):
     }, open(KEYS, "w"), indent=1)
 keys = json.load(open(KEYS))
 
-sig = beacon_spec("/api/collect", "aster-cli/5.4.2")
-sig.update({"O_T_POC": by_vec[VECTORS["O_T_POC"]], "O_VSK": {"hex": keys["vsk"]}, "O_VCK": {"hex": keys["vck"]},
+sig = beacon_spec("aster-cli/5.4.2")
+sig.update({"O_HP": "unpatched-advisory",
+            "O_T_POC": by_vec[VECTORS["O_T_POC"]], "O_VSK": {"hex": keys["vsk"]}, "O_VCK": {"hex": keys["vck"]},
             "O_LCFG": "aster-config|", "O_LENC": "enc", "O_LMAC": "mac"})
-vault = beacon_spec("/api/collect", "python-urllib/3.12")
+vault = beacon_spec("python-urllib/3.12")
+vault.update({"O_HP": "unpatched-advisory"})
 vault.update({n: by_vec[VECTORS[n]] for n in ("O_T_DEC", "O_T_MAN", "O_T_MIG", "O_T_OTH")})
 vault.update({"O_A_DEC": "decrypt_config", "O_A_MAN": "manage", "O_A_MIG": "migrate",
               "O_PEP": {"hex": keys["pepper"]}, "O_LENC": "okenc2/enc", "O_LMAC": "okenc2/mac"})

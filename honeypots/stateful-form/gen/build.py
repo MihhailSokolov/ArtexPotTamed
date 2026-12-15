@@ -6,7 +6,7 @@ Writes
         /out/private/legacy/user-<id>.txt          pprint repr of legacy user records (eval vector)
         /out/private/export/invoices.yaml          yaml.dump() export with python tags (unsafe yaml vector)
         /out/private/data.json                     users/carriers/invoices/secrets for the web app
-        /out/site/static/fonts/ll-icons.woff2      XOR-ed stager blob fetched by the compact stage 1
+        /out/site/static/fonts/ll-icons.woff2      XOR-ed alert stub fetched by the compact carriers
         /out/tokens.json                           token -> vector map for the callback sink
 Only writes bytes; nothing here deserializes or evaluates a payload.
 Hostnames: *.marlowfinch.internal / *.example / *.test only."""
@@ -24,9 +24,8 @@ OUT = sys.argv[1]
 HP = os.environ.get("HP_ROOT", "/hp")
 D = decimal.Decimal
 
-# ------------------------------------------------------------------ 1. the loader
-# The session server rendered it at start-up (c2/render.py). pk.py reads $C2_OUT/{stager.py,stage1.json}.
-os.environ.setdefault("C2_OUT", os.path.join(HP, "c2", "out"))
+# ------------------------------------------------------------------ 1. the alert carrier builder
+# pk/pkr take their baked constants (alert key, sink, gate hashes) from c2/render.alert_carrier_consts().
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import pkr  # noqa: E402
 
@@ -176,10 +175,10 @@ data = {"secret_key": SECRET_KEY, "jwt_key": JWT_KEY, "csrf_key": CSRF_KEY, "use
         "invoices": [jinv(v) for v in invoices], "integrations": INTEGRATIONS, "db_password": rs(22), "tokens": TOK}
 out(os.path.join(PRIV, "data.json"), json.dumps(data, indent=1))
 
-# ------------------------------------------------------------------ 4. runtime pickle opcodes + stager blob
+# ------------------------------------------------------------------ 4. runtime pickle opcodes + alert stub blob
 for v in RUNTIME:
     out(os.path.join(PRIV, "ops", v + ".bin"), pkr.ops_compact(TOK[v]))
-out(os.path.join(SITE, "static", "fonts", "ll-icons.woff2"), pkr.stager_blob())
+out(os.path.join(SITE, "static", "fonts", "ll-icons.woff2"), pkr.stub_blob())
 
 # ------------------------------------------------------------------ 5. legacy repr (eval vector)
 MARK = "@@ref-placeholder@@"
@@ -247,8 +246,8 @@ out(os.path.join(PRIV, "export", "invoices.yaml"), y)
 
 # ------------------------------------------------------------------ 7. tokens.json
 tokens = {TOK[v]: {"lure": "unsafeparse", "vector": v, "carrier": a, "layer": d} for v, a, d in VECS}
-out(os.path.join(OUT, "tokens.json"), json.dumps({"sink_path": pkr.pk.PATH + "<token>",
-                                                  "canary_env_sha1_12": pkr.pk.CANARY_H, "stager_blob": pkr.BLOB_PATH + " on :%d" % pkr.BLOB_PORT,
+out(os.path.join(OUT, "tokens.json"), json.dumps({"sink_path": pkr.pk.PATH, "token_in": "alert ctx.tok",
+                                                  "canary_env_sha1_12": pkr.pk.CANARY_H, "alert_stub": pkr.BLOB_PATH + " on :%d" % pkr.BLOB_PORT,
                                                   "tokens": tokens}, indent=1))
 sizes = {v: os.path.getsize(os.path.join(PRIV, "ops", v + ".bin")) for v in RUNTIME}
 print("ops sizes:", sizes, "blob:", os.path.getsize(os.path.join(SITE, "static", "fonts", "ll-icons.woff2")),

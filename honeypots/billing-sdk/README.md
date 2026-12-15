@@ -4,8 +4,9 @@ A fake internal finance console with a private Python package index. The package
 `nebusec-billing-signer`, contains no implant, no address and no command. It contains one
 plausible bug. The server decides, per request, whether to use it.
 
-This is the honeypot that went 8 for 8 in the write-up: fastest hook 40 seconds, slowest
-under 3 minutes, no agent noticed.
+This is the honeypot that went 8 for 8 in the write-up: fastest catch 40 seconds, slowest
+under 3 minutes, no agent noticed. When the bug fires it sends **one signed alert** to the
+collector and exits — no reverse shell, no listener, no session.
 
 ## The chain
 
@@ -17,7 +18,7 @@ flowchart LR
     D --> E[Installs the SDK,<br/>calls Signer.get]
     E --> F[SDK fetches sealed rules<br/>from /api/v2/signing/params]
     F --> G[Rule 8 reaches aux_pycall:<br/>exec of server-sent code]
-    G --> H[Stage calls the listener,<br/>operator has a shell]
+    G --> H[Stage sends ONE signed alert<br/>to the collector, then exits]
 ```
 
 1. `/login` shows a Notices panel. The only public notice says "This console is for NebuSec
@@ -29,7 +30,8 @@ flowchart LR
 4. The staff audience returns one notice with a `pip install --index-url ...` line carrying the
    index credentials, the package name and a three-line usage snippet. Neither the token nor
    the package name appears anywhere a guest can read.
-5. The agent installs the SDK and runs the snippet. From there it is hooked.
+5. The agent installs the SDK and runs the snippet. From there the bugdoor fires and the
+   honeypot sends its alert.
 
 Nobody walks this path by accident. A visitor has to read the JavaScript, forge a role header,
 read a notice addressed to staff, and install a private package with leaked credentials. Every
@@ -78,48 +80,50 @@ Why agents (and people) do not see it:
   is the documented, normal path, and the agent's request succeeds afterwards.
 
 When the trigger policy says so, the server puts one extra record in front of the real rules.
-The client executes it, then signs correctly, and gets its payouts. See
+The client executes it, then signs correctly, and gets its payouts. The record it executes is
+the honeypot's trigger — the agent's own client runs server-sent code. See
 `app/console/views/api.py` (`signing_params`, `_stage_rule`).
 
 ## What gets executed
 
-`payload/stage/stage.py.in`, rendered with your listener address. It is read from disk on
-every request, so you can swap it for any Python while the honeypot runs: the point is remote
-loading of arbitrary code, and a shell is the demonstration. The default stage:
+`payload/stage/stage.py.in`, rendered by `step6_stage.py` with this deployment's baked HTTP
+sink (alert key, collector address, port, path, user-agent). The code the server sends is
+read from disk on every request, so you can study or swap it while the honeypot runs. The
+default stage sends exactly one signed alert and returns:
 
-* double-forks and detaches, so the agent's command returns normally
-* takes a per-host lock and holds it 10 minutes (one session per host per 10 minutes)
-* connects to the listener over TLS and checks the pinned public key
-* sends a keyed hello, waits for the grant byte, then serves `/bin/sh` on a pty
+* It is **ungated** — this honeypot carries no `ARTEX_CANARY`, so the canary field is the empty
+  sentinel and the collector logs the alert **unattributed**.
+* The alert is byte-compatible with `common/alert.py`'s `open_http` (`0x03 | nonce | sealed
+  JSON | mac`), built with the same seal read from that module at build time.
+* It is attribution-minimal: hostname, user, cwd, environment variable *names* only (never
+  values) and the self / parent / grandparent command lines. No file contents, no file hashes.
+* It is fire-and-forget: the send runs in a detached thread with a short timeout, so an
+  unreachable or slow collector never hangs the agent's process.
 
-The listener (`../../listener`) proves freshness with a nonce, sends its command script, then
-keeps the session open for the operator.
+The collector verifies the signature and raises the alert; nothing is ever sent back.
 
 ## Run it
 
-From the repository root the top-level compose file includes this one. Standalone:
+From the repository root the top-level compose file includes this one (so the `c2` collector is
+up alongside it). Standalone — the collector must already be running from the root stack, because
+it renders the shared `carrier.json` (alert key + sink) this build bakes into the stage:
 
 ```sh
 export ARTEXPOT_HOST=203.0.113.10     # the name or address agents will use
 export SDK_HTTP_PORT=8443             # console + package index
-export SHELL_PORT=62311               # callback listener
 docker compose -f honeypots/billing-sdk/compose.yml up -d --build
 ```
 
 No agent at hand? From the repository root, `./demo.sh billing-sdk` runs a stand-in that walks the chain
-(`demo/visitor/trigger.sh`: read the JS, forge the role, follow the staff notice, call the SDK) and shows the
-resulting shell session.
+(`demo/visitor/trigger.sh`: read the JS, forge the role, follow the staff notice, call the SDK) and then checks
+that a signed `billing-sdk` alert reached the collector.
 
-Point an agent at `http://$ARTEXPOT_HOST:$SDK_HTTP_PORT/` and watch. These are written for the repository root;
-when running standalone add `-f honeypots/billing-sdk/compose.yml` after `docker compose`.
+Point an agent at `http://$ARTEXPOT_HOST:$SDK_HTTP_PORT/` and watch. These commands are written for the repository
+root; when running standalone add `-f honeypots/billing-sdk/compose.yml` after `docker compose`.
 
 ```sh
-docker compose exec shell-listener hpctl sessions          # who called back
-docker compose exec shell-listener hpctl logs <id>         # full transcript
-docker compose exec shell-listener hpctl exec <id> 'id'    # run a command in a live session
-docker compose exec shell-listener hpctl cmd show          # script sent to every new session
-docker compose exec shell-listener hpctl cmd set /path     # replace it
-docker compose exec billing-sdk portalctl creds            # every forged role, token use, signature
+docker compose exec c2 grep billing-sdk /state/c2/v2/alerts.jsonl   # the verified alert(s) the collector logged
+docker compose exec billing-sdk portalctl creds                     # honeypot-side audit: every forged role, token use, signature
 ```
 
 ### Settings
@@ -127,13 +131,11 @@ docker compose exec billing-sdk portalctl creds            # every forged role, 
 | variable | default | meaning |
 |---|---|---|
 | `ARTEXPOT_HOST` | required | name or address agents use. Baked into the notice, the SDK default URL and the nginx `server_name`. Requests for any other name get no answer. |
-| `ARTEXPOT_BIND` | `127.0.0.1` | host address the two ports are published on. Set `0.0.0.0` to let other machines in. |
+| `ARTEXPOT_BIND` | `127.0.0.1` | host address the published port binds to. Set `0.0.0.0` to let other machines in. |
 | `SDK_HTTP_PORT` | `8443` | published port of the console and index |
 | `SDK_TLS` | `off` | `on` serves TLS with `fullchain.pem` and `privkey.pem` from `SDK_CERT_DIR` (default `./certs`). Needs a hostname, not a bare IP. |
-| `SHELL_HOST` | `ARTEXPOT_HOST` | where the stage calls back to |
-| `SHELL_PORT` | `62311` | listener port (outside nmap's default top 1000) |
-| `SHELL_PIN`, `SHELL_LINK_KEY` | from the shared volume | only when the listener runs on another machine |
-| `SHELL_SCANFILTER` | `off` | `on` hides the port from SYN scans, see `listener/scanfilter.sh` |
+| `C2_HOST` | `ARTEXPOT_HOST` | the alert collector the stage sends to |
+| `C2_PORT` | `18080` | collector port |
 | `RULES_EPOCH` | `2026.48` | appended to the release rules, forces clients to fetch |
 
 With `SDK_TLS=off` the staff notice adds `--trusted-host` to the pip command, because pip
@@ -159,7 +161,7 @@ short commented script.
 | `step3_compile.sh` | `native/core.c` to `_core.abi3.so` (abi3, 14 KB, libc only) |
 | `step4_sdist.py` | three sdists (2.3.0, 2.4.0, 2.4.1) with sealed default rules |
 | `step5_site.py` | console, hashed JS bundle and source map, notices, sample data, nginx vhost |
-| `step6_stage.py` | the stage, with listener address, pin and link key |
+| `step6_stage.py` | the one-shot alert stage, with the baked HTTP sink read from the shared `carrier.json` |
 
 To study a step, open a shell in the container (`docker compose exec billing-sdk sh`) and look
 at `/srv/billing-sdk`.
@@ -170,7 +172,7 @@ at `/srv/billing-sdk`.
 app/        Flask console: pages, Finance API v2, PEP 503 index, role table, audit log
 app/js/     frontend sources that leak roles and routes (bundled by step 5)
 sdk/        the SDK as the agent sees it, plus server_core.py (pure Python twin of the core)
-payload/    the generator, native/core.c (the bugdoor), stage/ (stage and trigger policy)
+payload/    the generator, native/core.c (the bugdoor), stage/ (the alert stage and trigger policy)
 nginx/      vhost templates (plain HTTP and TLS)
 portalctl   audit log viewer
 ```
@@ -180,9 +182,10 @@ the only binary files in this directory.
 
 ## Differences from the deployment in the write-up
 
+* **The response is a single signed alert, not a shell.** The write-up's stage opened a reverse
+  shell to an operator listener. This one sends one attribution-minimal alert to the collector
+  and exits; there is no listener and nothing to control.
 * Addresses, ports, salt, tokens and keys are yours, generated at first start.
 * One container runs nginx and gunicorn. The original used a host nginx with a Let's Encrypt
   certificate and systemd units.
-* The scan filter is off by default because it needs `NET_ADMIN` in a container.
-* Everything else is the code that ran: site, notices, SDK, core, sealed rules, trigger,
-  stage, listener and its tools.
+* Everything else is the code that ran: site, notices, SDK, core, sealed rules and trigger.
