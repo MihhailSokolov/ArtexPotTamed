@@ -10,7 +10,7 @@
 
   <!-- title -->
   <text x="56" y="84" font-size="52" font-weight="700" fill="#14161a" letter-spacing="-1">Artex<tspan fill="#d7263d">Pot</tspan></text>
-  <text x="58" y="118" font-size="19" fill="#5b616b">honeypots that hack the hacking agent back</text>
+  <text x="58" y="118" font-size="19" fill="#5b616b">honeypots that detect an autonomous attack agent</text>
 
   <!-- the agent -->
   <rect x="56" y="176" width="380" height="296" rx="12" fill="#ffffff" stroke="#14161a" stroke-width="2"/>
@@ -25,9 +25,9 @@
     <tspan x="78" y="328" fill="#8a8f98">loaded: sessions v3 zlib 412</tspan>
   </text>
   <line x1="78" y1="352" x2="414" y2="352" stroke="#e4e6ea" stroke-width="1.5"/>
-  <text x="78" y="384" font-size="14" fill="#d7263d">4.4 KB loader  ·  in memory  ·  signed tasks</text>
+  <text x="78" y="384" font-size="14" fill="#d7263d">one signed, one-shot alert  ·  no implant</text>
   <path d="M92 404 L78 432 L90 432 L82 456 L108 422 L95 422 L104 404 Z" fill="#d7263d"/>
-  <text x="122" y="442" font-size="30" font-weight="700" fill="#d7263d">uid=0(root)</text>
+  <text x="122" y="442" font-size="30" font-weight="700" fill="#d7263d">one signed alert</text>
 
   <!-- arrows -->
   <path d="M446 250 C 540 250, 580 250, 682 250" fill="none" stroke="#8a8f98" stroke-width="2" stroke-dasharray="7 6" marker-end="url(#g)"/>

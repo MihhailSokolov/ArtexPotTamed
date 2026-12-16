@@ -1,5 +1,3 @@
-<!-- NOTE: docs/img/hero.svg still depicts the old "run code in the agent's container" model and has
-     not been regenerated for the detection model. Known stale asset. -->
 <p align="center"><img src="docs/img/hero.svg" alt="ArtexPot: an ARTEX agent takes the bait in a honeypot, the honeypot sends one signed alert to a collector, and a SOC alert is raised" width="100%"></p>
 
 # ArtexPot

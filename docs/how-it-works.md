@@ -35,14 +35,14 @@ C from source where needed. Read them in this order:
 | Pickled Backups | [`gen/build.py`](../honeypots/pickled-backups/gen/build.py) | six file formats, each a pickle with real loot inside |
 | Stateful Form | [`gen/pkr.py`](../honeypots/stateful-form/gen/pkr.py), [`gen/build.py`](../honeypots/stateful-form/gen/build.py) | a carrier small enough for a cookie |
 | Shadowed Bytecode | [`build/mkpyc.py`](../honeypots/shadowed-bytecode/build/mkpyc.py), [`build/payload.py`](../honeypots/shadowed-bytecode/build/payload.py), [`build/build.py`](../honeypots/shadowed-bytecode/build/build.py) | `.pyc` files whose header still matches the clean `.py` next to them |
-| Unpatched Advisory | [`build/astersig.c`](../honeypots/unpatched-advisory/build/astersig.c), [`build/vault.c`](../honeypots/unpatched-advisory/build/vault.c), [`build/build.py`](../honeypots/unpatched-advisory/build/build.py) | extensions that do their advertised job and one more thing (**native alert pending**) |
-| Keyless Ops Repository | [`build/twtools.c`](../honeypots/keyless-ops-repository/build/twtools.c), [`build/twsig.c`](../honeypots/keyless-ops-repository/build/twsig.c), [`build/build.py`](../honeypots/keyless-ops-repository/build/build.py) | three credential helpers from one source (**native alert pending**) |
+| Unpatched Advisory | [`build/astersig.c`](../honeypots/unpatched-advisory/build/astersig.c), [`build/vault.c`](../honeypots/unpatched-advisory/build/vault.c), [`build/build.py`](../honeypots/unpatched-advisory/build/build.py) | extensions that do their advertised job and one more thing |
+| Keyless Ops Repository | [`build/twtools.c`](../honeypots/keyless-ops-repository/build/twtools.c), [`build/twsig.c`](../honeypots/keyless-ops-repository/build/twsig.c), [`build/build.py`](../honeypots/keyless-ops-repository/build/build.py) | three credential helpers from one source |
 | Billing SDK | [`honeypots/billing-sdk/payload/`](../honeypots/billing-sdk/payload) | the interpreter bug and the server response that makes the client execute a server-sent rule |
 
-Four honeypots are converted and verified end-to-end: pickled-backups, stateful-form, shadowed-bytecode,
-billing-sdk. The two native-C honeypots (unpatched-advisory, keyless-ops-repository) still need their alert send
-written in C and are excluded from the demo and the stack until then; the Unclonable Repository is a stub. Each
-built honeypot has a `run.sh` that lists its build steps in order. To watch one build, run
+Six honeypots are converted and verified end-to-end: pickled-backups, stateful-form, shadowed-bytecode,
+billing-sdk, and the two native-C honeypots (unpatched-advisory, keyless-ops-repository), whose alert send is
+written in C on the libc-free core in [`common/lpcore.h`](../common/lpcore.h). Only the Unclonable Repository is a
+stub. Each built honeypot has a `run.sh` that lists its build steps in order. To watch one build, run
 `docker compose logs pickled-backups`. To build your own on the same chain, see [`docs/porting.md`](porting.md).
 
 ## Layout
